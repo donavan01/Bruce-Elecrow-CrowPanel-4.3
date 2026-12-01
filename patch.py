@@ -228,17 +228,17 @@ def patch_crowpanel43_rgb_scanout():
         source = f.read()
 
     old_call = (
-        "cfg.pclkActiveNeg, cfg.prefSpeed,\\n"
+        "cfg.pclkActiveNeg, cfg.prefSpeed,\n"
         "        false, 0, 0, cfg.rgbBounceBufPx"
     )
     new_call = (
-        "cfg.pclkActiveNeg, cfg.prefSpeed,\\n"
-        "        false, 0,\\n"
-        "#ifdef TFT_PCLK_IDLE_HIGH\\n"
-        "        TFT_PCLK_IDLE_HIGH,\\n"
-        "#else\\n"
-        "        0,\\n"
-        "#endif\\n"
+        "cfg.pclkActiveNeg, cfg.prefSpeed,\n"
+        "        false, 0,\n"
+        "#ifdef TFT_PCLK_IDLE_HIGH\n"
+        "        TFT_PCLK_IDLE_HIGH,\n"
+        "#else\n"
+        "        0,\n"
+        "#endif\n"
         "        cfg.rgbBounceBufPx"
     )
     if old_call in source:
@@ -274,10 +274,10 @@ def patch_crowpanel43_rgb_scanout():
 
     old_cache_flag = ".bb_invalidate_cache = false,"
     new_cache_flag = (
-        "#if defined(TFT_RGB_BOUNCE_BUF_PX) && TFT_RGB_BOUNCE_BUF_PX > 0\\n"
-        "          .bb_invalidate_cache = true,\\n"
-        "#else\\n"
-        "          .bb_invalidate_cache = false,\\n"
+        "#if defined(TFT_RGB_BOUNCE_BUF_PX) && TFT_RGB_BOUNCE_BUF_PX > 0\n"
+        "          .bb_invalidate_cache = true,\n"
+        "#else\n"
+        "          .bb_invalidate_cache = false,\n"
         "#endif"
     )
     for gfx_cpp in gfx_candidates:
