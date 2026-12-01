@@ -29,8 +29,11 @@ static bool boardControllerPresent() {
 
 static DeviceTouch touchConfig() {
     DeviceTouch cfg;
-    cfg.pin_sda = 15;
-    cfg.pin_scl = 16;
+    // Wire is initialized once in _setup_gpio() and is shared with the STC8
+    // board controller. Leave these unset so hal_touch_init() does not call
+    // Wire.begin() a second time after the GT911 wake/reset sequence.
+    cfg.pin_sda = -1;
+    cfg.pin_scl = -1;
     cfg.pin_irq = GT911_INT_GPIO;
     cfg.pin_rst = -1;
     cfg.i2c_bus = &Wire;
