@@ -22,18 +22,18 @@ static bool sendBoardControllerCommand(uint8_t command) {
     return Wire.endTransmission() == 0;
 }
 
-static bool boardControllerPresent() {
-    Wire.beginTransmission(BOARD_CTRL_ADDR);
+static bool i2cDevicePresent(uint8_t address) {
+    Wire.beginTransmission(address);
     return Wire.endTransmission() == 0;
 }
 
 static DeviceTouch touchConfig() {
     DeviceTouch cfg;
-    // Wire is initialized once in _setup_gpio() and is shared with the STC8
-    // board controller. Leave these unset so hal_touch_init() does not call
-    // Wire.begin() a second time after the GT911 wake/reset sequence.
-    cfg.pin_sda = -1;
-    cfg.pin_scl = -1;
+    // Use the same explicit I2C pins as Elecrow's factory example.
+    // hal_touch_init() may call Wire.begin(15, 16) again; reusing the same
+    // pins is intentional and preserves the factory wiring.
+    cfg.pin_sda = 15;
+    cfg.pin_scl = 16;
     cfg.pin_irq = GT911_INT_GPIO;
     cfg.pin_rst = -1;
     cfg.i2c_bus = &Wire;
@@ -56,28 +56,34 @@ void _setup_gpio() {
     setSysI2CBus(&Wire);
     Wire.begin(15, 16);
 
-    // The board controller owns the GT911 reset line. Command 250 enables/
-    // releases the touch panel; GPIO1 is then held low during the reset window
-    // exactly as in Elecrow's V1.1/V1.2/V1.3 reference sketch.
-    bool controllerReady = false;
-    for (uint8_t attempt = 0; attempt < 20; ++attempt) {
-        if (boardControllerPresent()) {
-            controllerReady = true;
-            break;
-        }
-        delay(50);
-    }
+    // Match Elecrow's V1.1/V1.2/V1.3 factory startup sequence: wait for
+    // both the STC controller and GT911, repeatedly issue touch activation
+    // and pulse INT low until the GT911 answers, then explicitly enable the
+    // LCD backlight before the RGB panel is initialized.
+    bool touchReady = false;
+    for (uint8_t attempt = 0; attempt < 40; ++attempt) {
+        const bool controllerReady = i2cDevicePresent(BOARD_CTRL_ADDR);
+        touchReady = i2cDevicePresent(GT911_ADDR);
+        if (controllerReady && touchReady) break;
 
-    if (controllerReady) {
-        sendBoardControllerCommand(250);
+        if (controllerReady) sendBoardControllerCommand(250);
         pinMode(GT911_INT_GPIO, OUTPUT);
         digitalWrite(GT911_INT_GPIO, LOW);
         delay(120);
         pinMode(GT911_INT_GPIO, INPUT);
         delay(100);
-    } else {
+    }
+
+    if (!i2cDevicePresent(BOARD_CTRL_ADDR)) {
         Serial.println("[CrowPanel 4.3] STC board controller not detected at 0x30");
     }
+    if (!touchReady) {
+        Serial.println("[CrowPanel 4.3] GT911 did not acknowledge at 0x5D during wake sequence");
+    }
+
+    // Elecrow command 0 = maximum LCD backlight; command 245 = off.
+    sendBoardControllerCommand(0);
+    delay(20);
 
     if (!hal_touch_init(touchConfig(), GT911_ADDR)) {
         Serial.println("[CrowPanel 4.3] GT911 not detected at 0x5D");
