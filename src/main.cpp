@@ -351,16 +351,41 @@ void boot_screen_anim() {
                 bruceConfig.priColor
             );
         if (!boot_img && (millis() - i > 3400) && (millis() - i) < 3600) tft.fillScreen(bruceConfig.bgColor);
-        if (!boot_img && (millis() - i > 3600))
-            tft.drawXBitmap(
-                (tftWidth - 238) / 2,
-                (tftHeight - 133) / 2,
-                bits,
-                bits_width,
-                bits_height,
-                bruceConfig.bgColor,
-                bruceConfig.priColor
-            );
+        if (!boot_img && (millis() - i > 3600)) {
+            // The stock 237x133 XBM is intentionally monochrome but looks
+            // harsh on large RGB panels. Render it at 2x with sub-pixel
+            // coverage so diagonal edges are antialiased without changing
+            // the artwork, panel timing, or the general bitmap renderer.
+            const int logoX = (tftWidth - bits_width * 2) / 2;
+            const int logoY = (tftHeight - bits_height * 2) / 2;
+            const uint16_t bg = bruceConfig.bgColor;
+            const uint16_t fg = bruceConfig.priColor;
+            auto logoBit = [](int x, int y) -> uint8_t {
+                if (x < 0 || x >= bits_width || y < 0 || y >= bits_height) return 0;
+                const uint8_t value = pgm_read_byte(&bits[y * ((bits_width + 7) / 8) + (x >> 3)]);
+                return (value >> (x & 7)) & 1;
+            };
+            auto blend565 = [](uint16_t a, uint16_t b, float amount) -> uint16_t {
+                int ar = (a >> 11) & 0x1F, ag = (a >> 5) & 0x3F, ab = a & 0x1F;
+                int br = (b >> 11) & 0x1F, bgc = (b >> 5) & 0x3F, bb = b & 0x1F;
+                int r = ar + (int)((br - ar) * amount + 0.5f);
+                int g = ag + (int)((bgc - ag) * amount + 0.5f);
+                int bl = ab + (int)((bb - ab) * amount + 0.5f);
+                return (uint16_t)((r << 11) | (g << 5) | bl);
+            };
+            for (int y = 0; y < bits_height * 2; ++y) {
+                const int sy = y >> 1;
+                const float wy = (y & 1) ? 0.75f : 0.25f;
+                for (int x = 0; x < bits_width * 2; ++x) {
+                    const int sx = x >> 1;
+                    const float wx = (x & 1) ? 0.75f : 0.25f;
+                    const float top = logoBit(sx, sy) * (1.0f - wx) + logoBit(sx + 1, sy) * wx;
+                    const float bottom = logoBit(sx, sy + 1) * (1.0f - wx) + logoBit(sx + 1, sy + 1) * wx;
+                    const float coverage = top * (1.0f - wy) + bottom * wy;
+                    tft.drawPixel(logoX + x, logoY + y, blend565(bg, fg, coverage));
+                }
+            }
+        }
 #endif
         if (check(AnyKeyPress)) // If any key or M5 key is pressed, it'll jump the boot screen
         {
