@@ -381,7 +381,9 @@ void boot_screen_anim() {
                     const float wx = (x & 1) ? 0.75f : 0.25f;
                     const float top = logoBit(sx, sy) * (1.0f - wx) + logoBit(sx + 1, sy) * wx;
                     const float bottom = logoBit(sx, sy + 1) * (1.0f - wx) + logoBit(sx + 1, sy + 1) * wx;
-                    const float coverage = top * (1.0f - wy) + bottom * wy;
+                    // XBM stores the logo's dark pixels as set bits; invert coverage so
+                    // the logo uses the foreground color and its field uses the background.
+                    const float coverage = 1.0f - (top * (1.0f - wy) + bottom * wy);
                     tft.drawPixel(logoX + x, logoY + y, blend565(bg, fg, coverage));
                 }
             }
