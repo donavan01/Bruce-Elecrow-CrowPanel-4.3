@@ -1,6 +1,7 @@
 #include "core/bus_HAL.h"
 #include "core/powerSave.h"
 #include "hal/device.h"
+#include "hal/inputs/touch.h"
 
 #include <Arduino.h>
 #include <Wire.h>
@@ -17,10 +18,7 @@
 // this board's STC-controlled reset line.
 static constexpr uint8_t BOARD_CTRL_ADDR = 0x30;
 static constexpr uint8_t GT911_ADDR = 0x5D;
-static constexpr int8_t GT911_INT_GPIO = 1;
 static constexpr uint16_t GT911_PRODUCT_ID_REG = 0x8140;
-static constexpr uint16_t GT911_STATUS_REG = 0x814E;
-static constexpr uint16_t GT911_POINT1_REG = 0x814F;
 
 static bool sendBoardControllerCommand(uint8_t command) {
     Wire.beginTransmission(BOARD_CTRL_ADDR);
@@ -33,30 +31,6 @@ static bool i2cDevicePresent(uint8_t address) {
     return Wire.endTransmission() == 0;
 }
 
-// GT911 register reads require a repeated START between register address
-// and data read. The register address is sent high byte first.
-static bool gt911Read(uint16_t reg, uint8_t *data, size_t length) {
-    Wire.beginTransmission(GT911_ADDR);
-    Wire.write(static_cast<uint8_t>(reg >> 8));
-    Wire.write(static_cast<uint8_t>(reg & 0xFF));
-    if (Wire.endTransmission(false) != 0) return false;
-    const size_t received = Wire.requestFrom(static_cast<int>(GT911_ADDR), static_cast<int>(length));
-    if (received != length) {
-        while (Wire.available()) Wire.read();
-        return false;
-    }
-    for (size_t i = 0; i < length; ++i) data[i] = Wire.read();
-    return true;
-}
-
-static bool gt911Write(uint16_t reg, uint8_t value) {
-    Wire.beginTransmission(GT911_ADDR);
-    Wire.write(static_cast<uint8_t>(reg >> 8));
-    Wire.write(static_cast<uint8_t>(reg & 0xFF));
-    Wire.write(value);
-    return Wire.endTransmission() == 0;
-}
-
 static bool gt911Identify() {
     uint8_t id[4] = {};
     if (!gt911Read(GT911_PRODUCT_ID_REG, id, sizeof(id))) return false;
@@ -64,21 +38,27 @@ static bool gt911Identify() {
 }
 
 static bool gt911Wake() {
-    // The helper MCU must be asked to wake the digitizer. Holding INT low
-    // while it is released selects the GT911's 0x5D I2C address.
+    // STC8 command 250 wakes the touch controller. GPIO1 is the GT911
+    // address strap/reset handshake used by Elecrow's factory example.
     for (uint8_t attempt = 0; attempt < 6; ++attempt) {
         if (i2cDevicePresent(GT911_ADDR) && gt911Identify()) return true;
-
-        const bool helperReady = i2cDevicePresent(BOARD_CTRL_ADDR);
-        if (helperReady) sendBoardControllerCommand(250);
-
-        pinMode(GT911_INT_GPIO, OUTPUT);
-        digitalWrite(GT911_INT_GPIO, LOW);
+        if (i2cDevicePresent(BOARD_CTRL_ADDR)) sendBoardControllerCommand(250);
+        pinMode(1, OUTPUT);
+        digitalWrite(1, LOW);
         delay(120);
-        pinMode(GT911_INT_GPIO, INPUT);
+        pinMode(1, INPUT);
         delay(100);
     }
     return i2cDevicePresent(GT911_ADDR) && gt911Identify();
+}
+
+static DeviceTouch touchConfig() {
+    DeviceTouch cfg;
+    cfg.pin_sda = 15;
+    cfg.pin_scl = 16;
+    cfg.pin_irq = 1;
+    cfg.i2c_bus = &Wire;
+    return cfg;
 }
 
 void _setup_gpio() {
@@ -109,6 +89,13 @@ void _setup_gpio() {
 }
 
 void _post_setup_gpio() {
+    // The board-specific wake sequence above must run before SensorLib probes
+    // the GT911. Use Bruce's supported touch HAL for reporting/applying points.
+    if (!hal_touch_init(touchConfig(), GT911_ADDR)) {
+        Serial.println("[CrowPanel 4.3] HAL GT911 initialization failed");
+    } else {
+        Serial.println("[CrowPanel 4.3] HAL GT911 initialized");
+    }
     _setBrightness(100);
 }
 
@@ -120,53 +107,15 @@ void _setBrightness(uint8_t percent) {
 
 void InputHandler() {
     static uint32_t lastPoll = 0;
-    static uint32_t lastDiagnostic = 0;
     if (millis() - lastPoll < 25 && !LongPress) return;
     lastPoll = millis();
 
-    uint8_t status = 0;
-    if (!gt911Read(GT911_STATUS_REG, &status, 1)) {
-        if (millis() - lastDiagnostic > 5000) {
-            Serial.println("[CrowPanel 4.3] GT911 status read failed");
-            lastDiagnostic = millis();
-        }
-        return;
+    BruceTouchPoint point;
+    if (hal_touch_read(touchConfig(), point)) {
+        hal_touch_apply(point);
+    } else {
+        touchPoint.pressed = false;
     }
-
-    // Bit 7 means a fresh coordinate report is ready. The controller only
-    // asserts it for new samples, so always clear the status after reading.
-    if (!(status & 0x80)) return;
-
-    const uint8_t contacts = status & 0x0F;
-    if (contacts == 0) {
-        gt911Write(GT911_STATUS_REG, 0);
-        return;
-    }
-
-    uint8_t point[8] = {};
-    if (!gt911Read(GT911_POINT1_REG, point, sizeof(point))) {
-        gt911Write(GT911_STATUS_REG, 0);
-        return;
-    }
-
-    const uint16_t x = static_cast<uint16_t>(point[1] | (point[2] << 8));
-    const uint16_t y = static_cast<uint16_t>(point[3] | (point[4] << 8));
-    gt911Write(GT911_STATUS_REG, 0);
-
-    // GT911 reports native panel coordinates (800x480) on this board.
-    if (x >= 800 || y >= 480) {
-        if (millis() - lastDiagnostic > 5000) {
-            Serial.printf("[CrowPanel 4.3] GT911 out-of-range point: %u,%u\n", x, y);
-            lastDiagnostic = millis();
-        }
-        return;
-    }
-
-    BruceTouchPoint touchPoint;
-    touchPoint.x = x;
-    touchPoint.y = y;
-    touchPoint.pressed = true;
-    hal_touch_apply(touchPoint);
 }
 
 // The board's onboard charge controller is not yet integrated into Bruce's
