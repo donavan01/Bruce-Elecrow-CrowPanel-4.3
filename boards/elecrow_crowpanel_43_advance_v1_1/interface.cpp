@@ -18,7 +18,6 @@
 // this board's STC-controlled reset line.
 static constexpr uint8_t BOARD_CTRL_ADDR = 0x30;
 static constexpr uint8_t GT911_ADDR = 0x5D;
-static constexpr uint16_t GT911_PRODUCT_ID_REG = 0x8140;
 
 static bool sendBoardControllerCommand(uint8_t command) {
     Wire.beginTransmission(BOARD_CTRL_ADDR);
@@ -31,17 +30,11 @@ static bool i2cDevicePresent(uint8_t address) {
     return Wire.endTransmission() == 0;
 }
 
-static bool gt911Identify() {
-    uint8_t id[4] = {};
-    if (!gt911Read(GT911_PRODUCT_ID_REG, id, sizeof(id))) return false;
-    return id[0] == '9' && id[1] == '1' && id[2] == '1';
-}
-
 static bool gt911Wake() {
     // STC8 command 250 wakes the touch controller. GPIO1 is the GT911
     // address strap/reset handshake used by Elecrow's factory example.
     for (uint8_t attempt = 0; attempt < 6; ++attempt) {
-        if (i2cDevicePresent(GT911_ADDR) && gt911Identify()) return true;
+        if (i2cDevicePresent(GT911_ADDR)) return true;
         if (i2cDevicePresent(BOARD_CTRL_ADDR)) sendBoardControllerCommand(250);
         pinMode(1, OUTPUT);
         digitalWrite(1, LOW);
@@ -49,7 +42,7 @@ static bool gt911Wake() {
         pinMode(1, INPUT);
         delay(100);
     }
-    return i2cDevicePresent(GT911_ADDR) && gt911Identify();
+    return i2cDevicePresent(GT911_ADDR);
 }
 
 static DeviceTouch touchConfig() {
@@ -80,7 +73,7 @@ void _setup_gpio() {
     if (!touchReady) {
         Serial.println("[CrowPanel 4.3] GT911 did not identify at 0x5D");
     } else {
-        Serial.println("[CrowPanel 4.3] GT911 identified at 0x5D (direct I2C)");
+        Serial.println("[CrowPanel 4.3] GT911 responding at 0x5D");
     }
 
     // STC8H1K28 command 0 = maximum LCD backlight.
