@@ -134,12 +134,16 @@ public:
     }
 
     void drawTitle(float scale = 1) {
-        int titleY = iconCenterY + iconAreaH / 2 + FG;
+        // The menu artwork is authored for a 240px-wide logical display and
+        // scaled by MainMenu::begin(). Scale the title with it as well;
+        // leaving FM unscaled makes text tiny on 800x480 RGB panels.
+        const int titleSize = max(FM, static_cast<int>(lroundf(FM * scale)));
+        const int titleY = iconCenterY + iconAreaH / 2 + max(1, static_cast<int>(lroundf(FG * scale)));
 
-        tft.setTextSize(FM);
+        tft.setTextSize(titleSize);
         tft.drawPixel(0, 0, 0);
-        tft.fillRect(arrowAreaX, titleY, tftWidth - 2 * arrowAreaX, LH * FM, bruceConfig.bgColor);
-        int nchars = (tftWidth - 16) / (LW * FM);
+        tft.fillRect(arrowAreaX, titleY, tftWidth - 2 * arrowAreaX, LH * titleSize, bruceConfig.bgColor);
+        const int nchars = (tftWidth - 16) / (LW * titleSize);
         tft.drawCentreString(getName().substring(0, nchars), iconCenterX, titleY, 1);
     }
 
