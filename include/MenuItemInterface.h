@@ -32,6 +32,24 @@ public:
 
     void draw(float scale = 1) {
         if (rotation != bruceConfigPins.rotation) resetCoordinates();
+
+        // Reserve a proportionally scaled title band on high-resolution panels.
+        // The original layout reserved only FM pixels, which left no room for
+        // the 3x-sized title needed by the 800x480 CrowPanel.
+        const int titleSize = max(FM, static_cast<int>(FM * scale + 0.5f));
+        const int titleGap = max(1, static_cast<int>(FG * scale + 0.5f));
+        int availableH = tftHeight - 2 * BORDER_PAD_Y - LH * titleSize - titleGap;
+        if (availableH < 1) availableH = 1;
+        if (availableH & 1) --availableH;
+        iconAreaH = availableH;
+        iconAreaW = availableH;
+        iconCenterX = tftWidth / 2;
+        iconCenterY = BORDER_PAD_Y + availableH / 2;
+        iconAreaX = iconCenterX - iconAreaW / 2;
+        iconAreaY = BORDER_PAD_Y;
+        arrowAreaX = BORDER_PAD_X;
+        arrowAreaW = iconAreaX - arrowAreaX;
+
         if (!checkTheme()) {
             tft.fillRect(0, 27, tftWidth, tftHeight - 27, bruceConfig.bgColor);
             drawIcon(scale);
@@ -138,7 +156,7 @@ public:
         // scaled by MainMenu::begin(). Scale the title with it as well;
         // leaving FM unscaled makes text tiny on 800x480 RGB panels.
         const int titleSize = max(FM, static_cast<int>(FM * scale + 0.5f));
-        const int titleY = iconCenterY + iconAreaH / 2 + max(1, static_cast<int>(FG * scale + 0.5f));
+        const int titleY = iconAreaY + iconAreaH + max(1, static_cast<int>(FG * scale + 0.5f));
 
         tft.setTextSize(titleSize);
         tft.drawPixel(0, 0, 0);
