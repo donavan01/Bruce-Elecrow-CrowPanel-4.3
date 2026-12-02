@@ -73,7 +73,8 @@ static bool gt911WriteRegister(uint16_t reg, uint8_t value) {
 // Poll the GT911 using Elecrow's factory register sequence:
 // read 0x814E, read the coordinate records at 0x814F + (n * 8), THEN
 // acknowledge the report by writing zero to 0x814E. The order matters.
-static bool gt911ReadTouch(BruceTouchPoint &point) {
+static bool gt911ReadTouch(BruceTouchPoint &point, bool &released) {
+    released = false;
     uint8_t status = 0;
     if (!gt911ReadRegister(GT911_STATUS_REG, &status, 1)) return false;
     if ((status & 0x80) == 0) return false; // No fresh coordinate report.
@@ -81,6 +82,7 @@ static bool gt911ReadTouch(BruceTouchPoint &point) {
     const uint8_t pointCount = status & 0x0F;
     if (pointCount == 0 || pointCount > GT911_MAX_POINTS) {
         gt911WriteRegister(GT911_STATUS_REG, 0);
+        released = true;
         return false;
     }
 
@@ -152,13 +154,19 @@ void _setBrightness(uint8_t percent) {
 
 void InputHandler() {
     static uint32_t lastPoll = 0;
+    static bool touchDown = false;
     if (millis() - lastPoll < 25 && !LongPress) return;
     lastPoll = millis();
 
     BruceTouchPoint point;
-    if (gt911ReadTouch(point)) {
-        hal_touch_apply(point);
-    } else {
+    bool released = false;
+    if (gt911ReadTouch(point, released)) {
+        // GT911 can publish several coordinate reports while a finger remains
+        // down. Bruce's menu input is click-based, so emit only the down edge.
+        if (!touchDown) hal_touch_apply(point);
+        touchDown = true;
+    } else if (released) {
+        touchDown = false;
         touchPoint.pressed = false;
     }
 }
