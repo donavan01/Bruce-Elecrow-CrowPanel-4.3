@@ -137,8 +137,8 @@ public:
         // The menu artwork is authored for a 240px-wide logical display and
         // scaled by MainMenu::begin(). Scale the title with it as well;
         // leaving FM unscaled makes text tiny on 800x480 RGB panels.
-        const int titleSize = max(FM, static_cast<int>(lroundf(FM * scale)));
-        const int titleY = iconCenterY + iconAreaH / 2 + max(1, static_cast<int>(lroundf(FG * scale)));
+        const int titleSize = max(FM, static_cast<int>(FM * scale + 0.5f));
+        const int titleY = iconCenterY + iconAreaH / 2 + max(1, static_cast<int>(FG * scale + 0.5f));
 
         tft.setTextSize(titleSize);
         tft.drawPixel(0, 0, 0);
