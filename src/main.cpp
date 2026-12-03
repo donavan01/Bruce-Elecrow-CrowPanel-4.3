@@ -349,7 +349,7 @@ void boot_screen_anim() {
             const uint16_t bg = bruceConfig.bgColor;
             const uint16_t fg = bruceConfig.priColor;
             auto logoBit = [](int x, int y) -> uint8_t {
-                if (x < 0 || x >= bits_width || y < 0 || y >= bits_height) return 0;
+                if (x < 0 || x >= bits_width || y < 0 || y >= bits_height) return 1;
                 const uint8_t value = pgm_read_byte(&bits[y * ((bits_width + 7) / 8) + (x >> 3)]);
                 return (value >> (x & 7)) & 1;
             };
