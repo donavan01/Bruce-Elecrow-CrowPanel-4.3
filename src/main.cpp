@@ -340,16 +340,17 @@ void boot_screen_anim() {
             tft.fillRect(0, 45, tftWidth, tftHeight - 45, bruceConfig.bgColor);
         if (!boot_img && (millis() - i > 3400) && (millis() - i) < 3600) tft.fillScreen(bruceConfig.bgColor);
         if (!boot_img && (millis() - i > 3600)) {
-            // The stock 237x133 XBM is intentionally monochrome but looks
-            // harsh on large RGB panels. Render it at 2x with sub-pixel
-            // coverage so diagonal edges are antialiased without changing
-            // the artwork, panel timing, or the general bitmap renderer.
-            const int logoX = (tftWidth - bits_width * 2) / 2;
-            const int logoY = (tftHeight - bits_height * 2) / 2;
+            // Render the complete stock 237x133 XBM at 3x on the 800x480
+            // CrowPanel. The 711x399 result fits inside the existing panel;
+            // this changes only the boot-logo drawing, not display geometry.
+            // Sample inside the source bitmap bounds so its outer rows/columns
+            // are preserved instead of blending against off-image pixels.
+            constexpr int logoScale = 3;
+            const int logoX = (tftWidth - bits_width * logoScale) / 2;
+            const int logoY = (tftHeight - bits_height * logoScale) / 2;
             const uint16_t bg = bruceConfig.bgColor;
             const uint16_t fg = bruceConfig.priColor;
             auto logoBit = [](int x, int y) -> uint8_t {
-                if (x < 0 || x >= bits_width || y < 0 || y >= bits_height) return 1;
                 const uint8_t value = pgm_read_byte(&bits[y * ((bits_width + 7) / 8) + (x >> 3)]);
                 return (value >> (x & 7)) & 1;
             };
@@ -361,16 +362,23 @@ void boot_screen_anim() {
                 int bl = ab + (int)((bb - ab) * amount + 0.5f);
                 return (uint16_t)((r << 11) | (g << 5) | bl);
             };
-            for (int y = 0; y < bits_height * 2; ++y) {
-                const int sy = y >> 1;
-                const float wy = (y & 1) ? 0.75f : 0.25f;
-                for (int x = 0; x < bits_width * 2; ++x) {
-                    const int sx = x >> 1;
-                    const float wx = (x & 1) ? 0.75f : 0.25f;
-                    const float top = logoBit(sx, sy) * (1.0f - wx) + logoBit(sx + 1, sy) * wx;
-                    const float bottom = logoBit(sx, sy + 1) * (1.0f - wx) + logoBit(sx + 1, sy + 1) * wx;
-                    // XBM stores the logo's dark pixels as set bits; invert coverage so
-                    // the logo uses the foreground color and its field uses the background.
+            for (int y = 0; y < bits_height * logoScale; ++y) {
+                float sourceY = (y + 0.5f) / logoScale - 0.5f;
+                if (sourceY < 0.0f) sourceY = 0.0f;
+                if (sourceY > bits_height - 1) sourceY = bits_height - 1;
+                const int sy0 = (int)sourceY;
+                const int sy1 = (sy0 + 1 < bits_height) ? sy0 + 1 : sy0;
+                const float wy = sourceY - sy0;
+                for (int x = 0; x < bits_width * logoScale; ++x) {
+                    float sourceX = (x + 0.5f) / logoScale - 0.5f;
+                    if (sourceX < 0.0f) sourceX = 0.0f;
+                    if (sourceX > bits_width - 1) sourceX = bits_width - 1;
+                    const int sx0 = (int)sourceX;
+                    const int sx1 = (sx0 + 1 < bits_width) ? sx0 + 1 : sx0;
+                    const float wx = sourceX - sx0;
+                    const float top = logoBit(sx0, sy0) * (1.0f - wx) + logoBit(sx1, sy0) * wx;
+                    const float bottom = logoBit(sx0, sy1) * (1.0f - wx) + logoBit(sx1, sy1) * wx;
+                    // XBM stores the logo's dark pixels as set bits; invert coverage.
                     const float coverage = 1.0f - (top * (1.0f - wy) + bottom * wy);
                     tft.drawPixel(logoX + x, logoY + y, blend565(bg, fg, coverage));
                 }
