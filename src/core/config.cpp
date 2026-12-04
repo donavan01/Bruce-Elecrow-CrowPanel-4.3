@@ -141,6 +141,13 @@ void BruceConfig::fromFile(bool checkFS) {
         log_e("Fail");
     }
 
+    // Migrate installations still using Bruce's original default purple.
+    // Preserve user-selected colors and custom themes.
+    if (priColor == 0xA80F && secColor == 0x880F) {
+        priColor = DEFAULT_PRICOLOR;
+        secColor = DEFAULT_SECCOLOR;
+    }
+
     if (!setting["themeFile"].isNull()) {
         themePath = setting["themeFile"].as<String>();
     } else {

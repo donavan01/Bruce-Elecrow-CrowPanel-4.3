@@ -204,3 +204,95 @@ def prepare_www_files():
 
 
 prepare_www_files()
+
+
+# The CrowPanel Advance 4.3 V1.1 factory driver uses PCLK idle-high and a
+# 20-line RGB bounce buffer. DisplayDrivers currently passes PCLK idle-high=0
+# into Arduino_GFX, and Arduino_GFX leaves bounce-buffer cache invalidation off.
+# Apply these narrowly-scoped compatibility patches only for this board build.
+def patch_crowpanel43_rgb_scanout():
+    if env.get("PIOENV") != "elecrow-crowpanel-43-advance-v1_1":
+        return
+
+    project_dir = env.get("PROJECT_DIR")
+    display_driver_cpp = join(
+        project_dir, "lib", "DisplayDrivers", "src", "backends", "ardgfx.cpp"
+    )
+    if not isfile(display_driver_cpp):
+        raise RuntimeError(
+            "CrowPanel 4.3 RGB patch: DisplayDrivers backend not found: "
+            + display_driver_cpp
+        )
+
+    with open(display_driver_cpp, "r", encoding="utf-8") as f:
+        source = f.read()
+
+    old_call = (
+        "cfg.pclkActiveNeg, cfg.prefSpeed,\n"
+        "        false, 0, 0, cfg.rgbBounceBufPx"
+    )
+    new_call = (
+        "cfg.pclkActiveNeg, cfg.prefSpeed,\n"
+        "        false, 0,\n"
+        "#ifdef TFT_PCLK_IDLE_HIGH\n"
+        "        TFT_PCLK_IDLE_HIGH,\n"
+        "#else\n"
+        "        0,\n"
+        "#endif\n"
+        "        cfg.rgbBounceBufPx"
+    )
+    if old_call in source:
+        source = source.replace(old_call, new_call, 1)
+        with open(display_driver_cpp, "w", encoding="utf-8") as f:
+            f.write(source)
+        print("[CrowPanel 4.3] Enabled configurable RGB PCLK idle level")
+    elif "#ifdef TFT_PCLK_IDLE_HIGH" not in source:
+        raise RuntimeError(
+            "CrowPanel 4.3 RGB patch: unexpected DisplayDrivers Arduino_GFX "
+            "constructor call; refusing to build with the wrong PCLK idle level"
+        )
+
+    # Arduino_GFX's ESP32-S3 RGB panel backend needs cache invalidation when
+    # using its bounce buffer with a PSRAM framebuffer. This matches Elecrow's
+    # esp_lcd_rgb_panel reference configuration.
+    gfx_candidates = glob.glob(
+        join(
+            project_dir,
+            ".pio",
+            "libdeps",
+            env.get("PIOENV"),
+            "**",
+            "Arduino_ESP32RGBPanel.cpp",
+        ),
+        recursive=True,
+    )
+    if not gfx_candidates:
+        raise RuntimeError(
+            "CrowPanel 4.3 RGB patch: Arduino_ESP32RGBPanel.cpp not found "
+            "under .pio/libdeps for this environment"
+        )
+
+    old_cache_flag = ".bb_invalidate_cache = false,"
+    new_cache_flag = (
+        "#if defined(TFT_RGB_BOUNCE_BUF_PX) && TFT_RGB_BOUNCE_BUF_PX > 0\n"
+        "          .bb_invalidate_cache = true,\n"
+        "#else\n"
+        "          .bb_invalidate_cache = false,\n"
+        "#endif"
+    )
+    for gfx_cpp in gfx_candidates:
+        with open(gfx_cpp, "r", encoding="utf-8") as f:
+            source = f.read()
+        if old_cache_flag in source:
+            source = source.replace(old_cache_flag, new_cache_flag, 1)
+            with open(gfx_cpp, "w", encoding="utf-8") as f:
+                f.write(source)
+            print("[CrowPanel 4.3] Enabled RGB bounce-buffer cache invalidation")
+        elif ".bb_invalidate_cache = true," not in source:
+            raise RuntimeError(
+                "CrowPanel 4.3 RGB patch: unexpected Arduino_GFX cache "
+                "configuration in " + gfx_cpp
+            )
+
+
+patch_crowpanel43_rgb_scanout()

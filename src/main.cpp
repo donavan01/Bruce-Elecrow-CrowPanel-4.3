@@ -336,31 +336,54 @@ void boot_screen_anim() {
             drawn = true;
         }
 #if !defined(LITE_VERSION)
-        if (!boot_img && (millis() - i > 2200) && (millis() - i) < 2700)
-            tft.drawRect(2 * tftWidth / 3, tftHeight / 2, 2, 2, bruceConfig.priColor);
         if (!boot_img && (millis() - i > 2700) && (millis() - i) < 2900)
             tft.fillRect(0, 45, tftWidth, tftHeight - 45, bruceConfig.bgColor);
-        if (!boot_img && (millis() - i > 2900) && (millis() - i) < 3400)
-            tft.drawXBitmap(
-                2 * tftWidth / 3 - 30,
-                5 + tftHeight / 2,
-                bruce_small_bits,
-                bruce_small_width,
-                bruce_small_height,
-                bruceConfig.bgColor,
-                bruceConfig.priColor
-            );
         if (!boot_img && (millis() - i > 3400) && (millis() - i) < 3600) tft.fillScreen(bruceConfig.bgColor);
-        if (!boot_img && (millis() - i > 3600))
-            tft.drawXBitmap(
-                (tftWidth - 238) / 2,
-                (tftHeight - 133) / 2,
-                bits,
-                bits_width,
-                bits_height,
-                bruceConfig.bgColor,
-                bruceConfig.priColor
-            );
+        if (!boot_img && (millis() - i > 3600)) {
+            // Render the complete stock 237x133 XBM at 3x on the 800x480
+            // CrowPanel. The 711x399 result fits inside the existing panel;
+            // this changes only the boot-logo drawing, not display geometry.
+            // Sample inside the source bitmap bounds so its outer rows/columns
+            // are preserved instead of blending against off-image pixels.
+            constexpr int logoScale = 3;
+            const int logoX = (tftWidth - bits_width * logoScale) / 2;
+            const int logoY = (tftHeight - bits_height * logoScale) / 2;
+            const uint16_t bg = bruceConfig.bgColor;
+            const uint16_t fg = bruceConfig.priColor;
+            auto logoBit = [](int x, int y) -> uint8_t {
+                const uint8_t value = pgm_read_byte(&bits[y * ((bits_width + 7) / 8) + (x >> 3)]);
+                return (value >> (x & 7)) & 1;
+            };
+            auto blend565 = [](uint16_t a, uint16_t b, float amount) -> uint16_t {
+                int ar = (a >> 11) & 0x1F, ag = (a >> 5) & 0x3F, ab = a & 0x1F;
+                int br = (b >> 11) & 0x1F, bgc = (b >> 5) & 0x3F, bb = b & 0x1F;
+                int r = ar + (int)((br - ar) * amount + 0.5f);
+                int g = ag + (int)((bgc - ag) * amount + 0.5f);
+                int bl = ab + (int)((bb - ab) * amount + 0.5f);
+                return (uint16_t)((r << 11) | (g << 5) | bl);
+            };
+            for (int y = 0; y < bits_height * logoScale; ++y) {
+                float sourceY = (y + 0.5f) / logoScale - 0.5f;
+                if (sourceY < 0.0f) sourceY = 0.0f;
+                if (sourceY > bits_height - 1) sourceY = bits_height - 1;
+                const int sy0 = (int)sourceY;
+                const int sy1 = (sy0 + 1 < bits_height) ? sy0 + 1 : sy0;
+                const float wy = sourceY - sy0;
+                for (int x = 0; x < bits_width * logoScale; ++x) {
+                    float sourceX = (x + 0.5f) / logoScale - 0.5f;
+                    if (sourceX < 0.0f) sourceX = 0.0f;
+                    if (sourceX > bits_width - 1) sourceX = bits_width - 1;
+                    const int sx0 = (int)sourceX;
+                    const int sx1 = (sx0 + 1 < bits_width) ? sx0 + 1 : sx0;
+                    const float wx = sourceX - sx0;
+                    const float top = logoBit(sx0, sy0) * (1.0f - wx) + logoBit(sx1, sy0) * wx;
+                    const float bottom = logoBit(sx0, sy1) * (1.0f - wx) + logoBit(sx1, sy1) * wx;
+                    // XBM stores the logo's dark pixels as set bits; invert coverage.
+                    const float coverage = 1.0f - (top * (1.0f - wy) + bottom * wy);
+                    tft.drawPixel(logoX + x, logoY + y, blend565(bg, fg, coverage));
+                }
+            }
+        }
 #endif
         if (check(AnyKeyPress)) // If any key or M5 key is pressed, it'll jump the boot screen
         {

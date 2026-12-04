@@ -1164,12 +1164,19 @@ void drawSubmenu(int index, std::vector<Option> &options, const char *title) {
     );
     tft.drawString(title, BORDER_PAD_X, STATUS_BAR_HEIGHT);
 
-    int selectedTextSize = options[index].label.length() <= tftWidth / (LW * FG) - 1 ? FG : FM;
+    // Submenus use a larger type scale than the general-purpose menus. The
+    // main menu renderer is separate and is intentionally left unchanged.
+    const int submenuNeighborSize = FG;
+    const int submenuSelectedSize = FG + 1;
+    int selectedTextSize =
+        options[index].label.length() <= tftWidth / (LW * submenuSelectedSize) - 1
+            ? submenuSelectedSize
+            : submenuNeighborSize;
     int selectedTextH = selectedTextSize * LH;
-    int neighborTextH = FM * LH;
+    int neighborTextH = submenuNeighborSize * LH;
     int rowGap = FP * (LH / 2);
-    int rowPitch = FG * LH + rowGap;
-    int rowClearH = FG * LH + rowGap;
+    int rowClearH = max(selectedTextH, neighborTextH) + rowGap;
+    int rowPitch = rowClearH;
 
     // Keep the title row intact and center the selected option in the remaining content area.
     int contentTop = STATUS_BAR_HEIGHT + LH * FP + 4;
@@ -1192,7 +1199,7 @@ void drawSubmenu(int index, std::vector<Option> &options, const char *title) {
     int neighbors = maxNeighbors < maxByList ? maxNeighbors : maxByList;
     if (neighbors < 0) neighbors = 0;
 
-    tft.setTextSize(FM);
+    tft.setTextSize(submenuNeighborSize);
     for (int k = neighbors; k >= 1; k--) {
         int idx = ((index - k) % menuSize + menuSize) % menuSize;
         int itemCenterY = middle - k * rowPitch;
@@ -1226,7 +1233,7 @@ void drawSubmenu(int index, std::vector<Option> &options, const char *title) {
         bruceConfig.priColor
     );
 
-    tft.setTextSize(FM);
+    tft.setTextSize(submenuNeighborSize);
     for (int k = 1; k <= neighbors; k++) {
         int idx = (index + k) % menuSize;
         int itemCenterY = middle + k * rowPitch;
